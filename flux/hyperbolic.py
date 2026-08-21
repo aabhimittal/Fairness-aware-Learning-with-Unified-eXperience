@@ -58,6 +58,44 @@ class PoincareBall:
         scaled = np.clip(self.sqrt_c * norm, _EPS, _MAX_NORM)
         return np.arctanh(scaled) * x / (self.sqrt_c * norm)
 
+    def mobius_scalar_mul(self, r: float, x: np.ndarray) -> np.ndarray:
+        """Mobius scalar multiplication r (*) x: move r-fold along the geodesic
+        from the origin through x."""
+        x = np.asarray(x, dtype=float)
+        norm = np.maximum(np.linalg.norm(x, axis=-1, keepdims=True), _EPS)
+        scaled = np.clip(self.sqrt_c * norm, _EPS, _MAX_NORM)
+        factor = np.tanh(r * np.arctanh(scaled)) / (self.sqrt_c * norm)
+        return self.project(factor * x)
+
+    def geodesic(self, x: np.ndarray, y: np.ndarray, t: float) -> np.ndarray:
+        """Point a fraction t along the geodesic from x (t=0) to y (t=1).
+
+        gamma(t) = x (+) (t (*) (-x (+) y)) — the hyperbolic straight line,
+        used for interpolating and drifting user positions.
+        """
+        return self.mobius_add(x, self.mobius_scalar_mul(t, self.mobius_add(-x, y)))
+
+    def _lambda(self, x: np.ndarray) -> np.ndarray:
+        """Conformal factor at x: distances stretch as points near the boundary."""
+        x2 = np.sum(x * x, axis=-1, keepdims=True)
+        return 2.0 / np.maximum(1.0 - self.c * x2, _EPS)
+
+    def expmap(self, x: np.ndarray, v: np.ndarray) -> np.ndarray:
+        """Move from x along the geodesic in tangent direction v."""
+        v = np.asarray(v, dtype=float)
+        norm = np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), _EPS)
+        lam = self._lambda(x)
+        second = np.tanh(self.sqrt_c * lam * norm / 2.0) * v / (self.sqrt_c * norm)
+        return self.mobius_add(x, second)
+
+    def logmap(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Tangent vector at x pointing along the geodesic toward y."""
+        diff = self.mobius_add(-x, y)
+        norm = np.maximum(np.linalg.norm(diff, axis=-1, keepdims=True), _EPS)
+        scaled = np.clip(self.sqrt_c * norm, _EPS, _MAX_NORM)
+        lam = self._lambda(x)
+        return (2.0 / (self.sqrt_c * lam)) * np.arctanh(scaled) * diff / norm
+
     def hierarchy_level(self, x: np.ndarray) -> np.ndarray:
         """Distance from origin: ~0 = broad interest, large = niche interest."""
         return self.dist(np.zeros_like(x), x)

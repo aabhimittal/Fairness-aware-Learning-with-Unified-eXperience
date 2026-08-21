@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "flux-ranking"
-version = "0.3.0"
+version = "0.4.0"
 description = "FLUX: Fairness-aware Learning with Unified eXperience — hyperbolic embeddings, quantum-inspired attention, causal debiasing, and fair exposure re-ranking for social media feeds"
 readme = "README.md"
 license = { file = "LICENSE" }

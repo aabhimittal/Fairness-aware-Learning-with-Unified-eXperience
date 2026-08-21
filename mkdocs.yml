@@ -25,6 +25,7 @@ nav:
   - Home: index.md
   - Concepts: concepts.md
   - Quickstart: quickstart.md
+  - Advanced features: advanced.md
   - Evaluation: evaluation.md
   - Serving API: serving.md
   - Releasing: releasing.md
