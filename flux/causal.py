@@ -8,6 +8,11 @@ estimate of true preference from logged feedback.
 
 import numpy as np
 
+# ranks beyond ~200 underflow decay**rank to exactly 0.0; flooring the
+# propensity keeps the reciprocal finite (the clip then bounds it) instead
+# of emitting divide-by-zero warnings on every such impression
+_MIN_PROPENSITY = 1e-12
+
 
 class IPSDebiaser:
     def __init__(self, position_decay: float = 0.7, clip: float = 20.0):
@@ -19,8 +24,26 @@ class IPSDebiaser:
         self.clip = clip
 
     def propensity(self, rank: np.ndarray) -> np.ndarray:
-        """Examination probability for 0-indexed ranks."""
-        return self.position_decay ** np.asarray(rank, dtype=float)
+        """Examination probability for 0-indexed ranks.
+
+        Computed in log space and floored at 1e-12: `decay ** 10_000` would
+        underflow to exactly zero, and a zero propensity turns every
+        downstream reciprocal into an infinity (plus a warning per row).
+        Ranks that deep are always a logging bug rather than a real
+        impression, so the floor costs nothing and keeps the pipeline finite.
+        """
+        rank = np.asarray(rank, dtype=float)
+        log_p = rank * np.log(self.position_decay)
+        return np.exp(np.maximum(log_p, np.log(_MIN_PROPENSITY)))
+
+    def weights(self, ranks: np.ndarray) -> np.ndarray:
+        """Clipped inverse-propensity weights, finite for any rank.
+
+        A logging bug reporting rank 10_000 underflows the propensity to
+        zero; flooring it keeps the weight at the clip rather than inf.
+        """
+        propensity = np.maximum(self.propensity(ranks), _MIN_PROPENSITY)
+        return np.minimum(1.0 / propensity, self.clip)
 
     def debias(self, clicks: np.ndarray, ranks: np.ndarray) -> np.ndarray:
         """Unbiased per-item preference estimates from logged (click, rank) pairs.
@@ -29,7 +52,7 @@ class IPSDebiaser:
         would be clicked if every item were examined equally.
         """
         clicks = np.asarray(clicks, dtype=float)
-        weights = np.minimum(1.0 / self.propensity(ranks), self.clip)
+        weights = self.weights(ranks)
         return clicks * weights
 
     def estimate_ctr(self, clicks: np.ndarray, ranks: np.ndarray) -> float:
@@ -39,5 +62,4 @@ class IPSDebiaser:
         show if every item were examined, up to the variance-reducing clip.
         """
         clicks = np.asarray(clicks, dtype=float)
-        w = np.minimum(1.0 / self.propensity(ranks), self.clip)
-        return float(np.mean(clicks * w))
+        return float(np.mean(clicks * self.weights(ranks)))
